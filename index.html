@@ -103,6 +103,19 @@ html, body { height: 100%; overflow: hidden; }
 
 /* En mode fill, l'iframe suit la hauteur de la box */
 .fill .box iframe { height: 100% !important; }
+
+/* ── HORLOGE ORBIT (ORTTMM-R) EN COIN ─────────────── */
+#orbit-clock {
+  position: fixed;
+  right: 10px;
+  bottom: 10px;
+  width: 64px;
+  z-index: 50;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+#orbit-clock svg { display: block; width: 100%; height: auto; }
 </style>
 </head>
 <body>
@@ -110,6 +123,8 @@ html, body { height: 100%; overflow: hidden; }
   <nav id="nav"></nav>
   <div id="pages"></div>
 </div>
+
+<div id="orbit-clock" role="img" aria-label="ORTTMM-R, the time now"></div>
 
 <script>
 (async () => {
@@ -211,6 +226,100 @@ html, body { height: 100%; overflow: hidden; }
     pageEl.appendChild(grid);
     pages.appendChild(pageEl);
   });
+})();
+</script>
+
+<script>
+/* Horloge ORTTMM-R (mode orbit) en coin de page — adapté de https://ttmm.is */
+(() => {
+  const host = document.getElementById('orbit-clock');
+  if (!host) return;
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const PAGE = '#1c1c1c', INK = '#e0e0e0';
+
+  function el(name, attrs) {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    e.style.setProperty('stroke', 'none', 'important');
+    return e;
+  }
+  function paint(node, colour) { node.style.setProperty('fill', colour, 'important'); }
+  function rc(x, y, w, h) { return 'M' + x + ' ' + y + 'h' + w + 'v' + h + 'h-' + w + 'z'; }
+
+  /* Chiffres 3×5 en blocs */
+  const DIGITS = ['111101101101111','110010010010111','111001111100111','111001111001111',
+                  '101101111001001','111100111001111','111100111101111','111001001001001',
+                  '111101111101111','111101111001111'];
+  const SLASH = '000001010100000';
+  function num(text, x, y, m) {
+    let d = '';
+    for (let i = 0; text.length > i; i++) {
+      const ch = text.charAt(i);
+      if (ch === ':') { d = d + rc(x, y + m, m, m) + rc(x, y + 3 * m, m, m); x = x + 2 * m; }
+      else {
+        const bits = ch === '/' ? SLASH : DIGITS[parseInt(ch, 10)];
+        for (let n = 0; 15 > n; n++) {
+          if (bits.charAt(n) === '1') d = d + rc(x + m * (n % 3), y + m * Math.floor(n / 3), m, m);
+        }
+        x = x + 4 * m;
+      }
+    }
+    return d;
+  }
+  function small(text, end, y) {
+    let width = 0;
+    for (let i = 0; text.length > i; i++) width = width + (text.charAt(i) === ':' ? 6 : 12);
+    return num(text, end - width, y, 3);
+  }
+  function mark(x, y, m) {
+    return rc(x + 4*m, y, m, 9*m) + rc(x, y, 9*m, m) + rc(x, y + 2*m, 9*m, m)
+         + rc(x, y + 4*m, 9*m, m) + rc(x, y + 5*m, m, 4*m) + rc(x + 2*m, y + 5*m, m, 4*m)
+         + rc(x + 6*m, y + 5*m, m, 4*m) + rc(x + 8*m, y + 5*m, m, 4*m);
+  }
+
+  /* Mode orbit : chaque chiffre = deux demi-carrés triangulaires */
+  const OR = ['BC','AE','AB','AD','FE','CD','CF','CE','FF','FD'];
+  function half(x, y, kind) {
+    if (kind === 'F') return rc(x, y, 48, 48);
+    if (kind === 'A') return 'M' + x + ' ' + y + 'h48v48z';
+    if (kind === 'B') return 'M' + x + ' ' + y + 'l48 48h-48z';
+    if (kind === 'C') return 'M' + x + ' ' + y + 'h48l-48 48z';
+    if (kind === 'D') return 'M' + (x + 48) + ' ' + y + 'v48h-48z';
+    return '';
+  }
+  function faceOr(hh, mm, text) {
+    const dg = [Math.floor(hh / 10), hh % 10, Math.floor(mm / 10), mm % 10];
+    const drop = [0, 48, 96, 48];
+    let d = '';
+    for (let i = 0; 4 > i; i++) {
+      d = d + half(4 + 48*i, 18 + drop[i], OR[dg[i]].charAt(0))
+            + half(4 + 48*i, 66 + drop[i], OR[dg[i]].charAt(1));
+    }
+    return d + mark(16, 194, 2) + small(text, 187, 18);
+  }
+
+  const svg   = el('svg', { viewBox: '-10 -10 220 248', 'aria-hidden': 'true', focusable: 'false' });
+  const page  = el('rect', { x: '-10', y: '-10', width: '220', height: '248', rx: '16', ry: '16' });
+  const layer = el('path', { d: 'M0 0' });
+  svg.appendChild(page); svg.appendChild(layer);
+  host.appendChild(svg);
+  paint(page, PAGE); paint(layer, INK);
+
+  function two(v) { return (v > 9 ? '' : '0') + v; }
+
+  let shown = '';
+  function draw() {
+    const now = new Date();
+    const hh = now.getHours(), mm = now.getMinutes();
+    const text = hh + ':' + two(mm);
+    const d = faceOr(hh, mm, text);
+    if (d !== shown) { layer.setAttribute('d', d === '' ? 'M0 0' : d); shown = d; }
+    host.setAttribute('aria-label', 'ORTTMM-R, the time now: ' + text);
+  }
+  function tick() { draw(); setTimeout(tick, 1000 - (Date.now() % 1000) + 20); }
+  tick();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });
 })();
 </script>
 </body>
